@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UK General Election 2024 — Party Removal Model</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --surface:#ffffff; --surface-2:#fafbfc; --ink:#15181d; --ink-2:#4a5058;
+    --muted:#767e88; --line:#e3e6ea; --line-2:#eef0f3; --accent:#1a53d0; --shadow:0 1px 2px rgba(20,24,29,.06),0 4px 16px rgba(20,24,29,.06);
+    --radius:12px; --maj:#c026d3;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0e1116; --surface:#161b22; --surface-2:#1b212a; --ink:#e9edf2; --ink-2:#aab3bf;
+      --muted:#7d8695; --line:#262d38; --line-2:#1e2530; --accent:#5b8cff; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 28px rgba(0,0,0,.35); --maj:#e879f9; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg); color:var(--ink); font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased;}
+  h1,h2,h3{margin:0; font-weight:650; letter-spacing:-.01em}
+  a{color:var(--accent)}
+  .wrap{max-width:1240px; margin:0 auto; padding:22px clamp(12px,3vw,28px) 80px}
+  header.top{display:flex; flex-wrap:wrap; align-items:baseline; gap:10px 16px; margin-bottom:6px}
+  header.top h1{font-size:clamp(20px,2.6vw,28px)}
+  .sub{color:var(--muted); font-size:13px}
+  .sub b{color:var(--ink-2); font-weight:600}
+  .grid{display:grid; grid-template-columns:340px 1fr; gap:18px; align-items:start; margin-top:18px}
+  @media (max-width:900px){ .grid{grid-template-columns:1fr} }
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow)}
+  .card.pad{padding:16px 16px}
+  .card h2{font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:12px}
+  .card h3{font-size:15px; margin:2px 0 10px}
+  label{font-size:13px; color:var(--ink-2); font-weight:550}
+  select,button,input{font:inherit; color:inherit}
+  select, .btn{width:100%; padding:9px 10px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; margin-top:6px; cursor:pointer}
+  select:focus,button:focus,input:focus{outline:2px solid var(--accent); outline-offset:1px}
+  .seg{display:flex; gap:4px; margin-top:6px; background:var(--surface-2); border:1px solid var(--line); border-radius:10px; padding:3px}
+  .seg button{flex:1; border:0; background:transparent; padding:8px 6px; border-radius:7px; font-size:13px; cursor:pointer; color:var(--ink-2)}
+  .seg button.on{background:var(--accent); color:#fff; font-weight:600}
+  .field{margin-bottom:14px}
+  .btn{background:var(--surface-2); text-align:center; font-weight:600}
+  .btn.ghost{background:transparent}
+  .hint{font-size:12px; color:var(--muted); margin-top:7px}
+  /* custom transfer sliders */
+  .xfer{margin-top:2px}
+  .xrow{display:grid; grid-template-columns:14px 1fr 52px; align-items:center; gap:8px; padding:5px 0}
+  .xrow .dot{width:11px; height:11px; border-radius:3px}
+  .xrow .nm{font-size:13px; color:var(--ink-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .xrow input[type=range]{grid-column:2; width:100%}
+  .xrow .pct{font-variant-numeric:tabular-nums; font-size:13px; text-align:right; color:var(--ink)}
+  .xsum{display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-top:8px; padding-top:8px; border-top:1px solid var(--line-2)}
+  .xsum b{color:var(--ink); font-variant-numeric:tabular-nums}
+  /* KPI */
+  .kpis{display:grid; grid-template-columns:repeat(4,1fr); gap:12px}
+  @media (max-width:620px){ .kpis{grid-template-columns:repeat(2,1fr)} }
+  .kpi{padding:13px 14px}
+  .kpi .n{font-size:26px; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums}
+  .kpi .l{font-size:12px; color:var(--muted); margin-top:2px}
+  .kpi .d{font-size:12px; font-weight:600; margin-top:3px}
+  .up{color:#16a34a}.down{color:#dc2626}
+  /* seat composition bar */
+  .compbar-wrap{margin-top:4px}
+  .compbar-lab{display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin:10px 0 4px}
+  .compbar{position:relative; height:30px; width:100%; display:flex; border-radius:6px; overflow:hidden; background:var(--line-2)}
+  .compbar .seg-fill{height:100%; border-right:2px solid var(--surface)}
+  .compbar .seg-fill:last-child{border-right:0}
+  .majline{position:absolute; top:-6px; bottom:-6px; width:2px; background:var(--maj); z-index:3}
+  .majline::after{content:"326 for majority"; position:absolute; top:-16px; left:50%; transform:translateX(-50%); white-space:nowrap; font-size:10px; color:var(--maj); font-weight:600}
+  /* party table */
+  table{width:100%; border-collapse:collapse; font-size:13.5px}
+  th,td{text-align:right; padding:7px 8px; border-bottom:1px solid var(--line-2)}
+  th:first-child,td:first-child{text-align:left}
+  th{font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:600}
+  td.num{font-variant-numeric:tabular-nums}
+  .pill{display:inline-flex; align-items:center; gap:7px}
+  .pill .dot{width:11px;height:11px;border-radius:3px; flex:none}
+  tr.removed td{opacity:.4}
+  .delta.pos{color:#16a34a; font-weight:600}.delta.neg{color:#dc2626; font-weight:600}
+  /* map */
+  .maptools{display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin-bottom:6px}
+  .maptools .grow{flex:1}
+  .chk{display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--ink-2); cursor:pointer}
+  #map{width:100%; height:auto; display:block; touch-action:manipulation}
+  #map polygon{stroke:var(--surface); stroke-width:.6; cursor:pointer}
+  #map polygon.flip{stroke:var(--ink); stroke-width:1.4}
+  #map polygon.dim{opacity:.16}
+  .legend{display:flex; flex-wrap:wrap; gap:6px 12px; margin-top:8px}
+  .legend .item{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-2)}
+  .legend .dot{width:11px;height:11px;border-radius:3px}
+  /* tooltip */
+  #tip{position:fixed; z-index:50; pointer-events:none; background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:9px; padding:9px 11px; font-size:12.5px; max-width:250px; opacity:0; transition:opacity .08s}
+  #tip .t-nm{font-weight:650; margin-bottom:4px}
+  #tip .t-row{display:flex; justify-content:space-between; gap:14px; font-variant-numeric:tabular-nums}
+  #tip .t-row .p{display:flex; align-items:center; gap:6px}
+  #tip .t-row .p .dot{width:9px;height:9px;border-radius:2px}
+  #tip .flipnote{margin-top:5px; padding-top:5px; border-top:1px solid var(--line-2); font-weight:600}
+  /* flips + table sections */
+  .section{margin-top:18px}
+  .flips{display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:8px; max-height:280px; overflow:auto; padding-right:4px}
+  .flipcard{border:1px solid var(--line); border-radius:9px; padding:8px 10px; font-size:13px; background:var(--surface-2)}
+  .flipcard .nm{font-weight:600}
+  .flipcard .fromto{display:flex; align-items:center; gap:6px; margin-top:4px; color:var(--ink-2); font-size:12.5px}
+  .arrow{color:var(--muted)}
+  .tablebar{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px}
+  .tablebar input[type=search]{flex:1; min-width:170px; padding:9px 11px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px}
+  .tablebar select{width:auto; margin:0}
+  .tbl-scroll{overflow:auto; max-height:560px; border:1px solid var(--line-2); border-radius:9px}
+  .tbl-scroll table{font-size:13px}
+  .tbl-scroll th{position:sticky; top:0; background:var(--surface); z-index:2; cursor:pointer; white-space:nowrap}
+  .tbl-scroll th.sorted::after{content:" \25BE"; color:var(--accent)}
+  .tbl-scroll th.asc::after{content:" \25B4"; color:var(--accent)}
+  .tbl-scroll tbody tr:hover{background:var(--surface-2)}
+  .modelled-badge{display:inline-block; font-size:11px; font-weight:600; color:#fff; background:var(--accent); padding:1px 7px; border-radius:20px; vertical-align:middle}
+  .foot{margin-top:26px; color:var(--muted); font-size:12px; line-height:1.7}
+  .dl{display:inline-flex; gap:8px; margin-top:4px; flex-wrap:wrap}
+  .dl a{display:inline-block; padding:6px 11px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); text-decoration:none; font-size:12.5px; font-weight:600}
+  /* detail modal */
+  .detail{position:fixed; inset:0; z-index:60; display:none; align-items:center; justify-content:center; background:rgba(10,12,16,.45); padding:16px}
+  .detail.open{display:flex}
+  .detail .box{background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); width:min(560px,100%); max-height:88vh; overflow:auto; padding:20px}
+  .detail .box h3{font-size:18px}
+  .detail .x{float:right; border:0; background:transparent; font-size:22px; line-height:1; cursor:pointer; color:var(--muted)}
+  .cand{display:grid; grid-template-columns:1fr auto auto; gap:8px 12px; align-items:center; margin-top:4px; font-size:13.5px}
+  .cand .bar{grid-column:1/-1; height:6px; border-radius:3px; background:var(--line-2); overflow:hidden; margin:-2px 0 4px}
+  .cand .bar > i{display:block; height:100%}
+</style>
+</head>
+<body data-palette="">
+<div class="wrap">
+  <header class="top">
+    <h1>UK General Election 2024 — Party Removal Model</h1>
+  </header>
+  <div class="sub" id="subline">Loading…</div>
+
+  <div class="grid">
+    <!-- LEFT: controls -->
+    <aside class="card pad" id="controls">
+      <h2>Model</h2>
+      <div class="field">
+        <label for="removeSel">Remove a party from the election</label>
+        <select id="removeSel"></select>
+        <div class="hint">Every vote this party won is reassigned in each seat where they stood. Seats are then recounted (first-past-the-post).</div>
+      </div>
+      <div class="field">
+        <label>Reassign their votes</label>
+        <div class="seg" id="modeSeg">
+          <button data-mode="prop" class="on">Proportional</button>
+          <button data-mode="even">Even</button>
+          <button data-mode="custom">Custom</button>
+        </div>
+        <div class="hint" id="modeHint">Proportional: split across the other parties <b>in each seat</b> in line with the votes they already got there.</div>
+      </div>
+      <div class="field" id="customPanel" style="display:none">
+        <label>Where do their voters go? (% of removed votes)</label>
+        <div class="xfer" id="xfer"></div>
+        <div class="xsum">Redistributed: <b><span id="xferSum">0</span>%</b> · Stay home: <b><span id="xferAbs">0</span>%</b></div>
+        <div class="hint">Applied nationwide. Share sent to a party that didn't stand in a given seat is treated as staying home.</div>
+      </div>
+      <button class="btn ghost" id="resetBtn">Reset to actual result</button>
+    </aside>
+
+    <!-- RIGHT: results -->
+    <main>
+      <section class="kpis">
+        <div class="card kpi"><div class="n" id="kpiLead">—</div><div class="l">Largest party</div><div class="d" id="kpiLeadD"></div></div>
+        <div class="card kpi"><div class="n" id="kpiLeadSeats">—</div><div class="l">Their seats</div><div class="d" id="kpiLeadSeatsD"></div></div>
+        <div class="card kpi"><div class="n" id="kpiMaj">—</div><div class="l">Majority (326 needed)</div><div class="d" id="kpiMajD"></div></div>
+        <div class="card kpi"><div class="n" id="kpiFlips">0</div><div class="l">Seats that change hands</div><div class="d" id="kpiFlipsD"></div></div>
+      </section>
+
+      <section class="card pad section">
+        <h2>Seats in the House of Commons</h2>
+        <div class="compbar-wrap">
+          <div class="compbar-lab"><span>Actual 2024 result</span><span>650 seats</span></div>
+          <div class="compbar" id="barBase"></div>
+          <div class="compbar-lab" style="margin-top:14px"><span>Modelled result <span class="modelled-badge" id="modelTag" style="display:none">modelled</span></span><span></span></div>
+          <div class="compbar" id="barModel"></div>
+        </div>
+        <div style="overflow:auto; margin-top:16px">
+          <table id="partyTable">
+            <thead><tr><th>Party</th><th>Seats now</th><th>Modelled</th><th>Change</th><th>Votes (modelled)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card pad section">
+        <div class="maptools">
+          <h2 style="margin:0" class="grow">Winner by constituency</h2>
+          <label class="chk"><input type="checkbox" id="flipOnly"> Highlight only seats that changed</label>
+        </div>
+        <svg id="map" role="img" aria-label="Hex cartogram of UK constituencies coloured by winning party"></svg>
+        <div class="legend" id="legend"></div>
+        <div class="hint" style="margin-top:8px">Each hexagon is one constituency (equal size, roughly geographic). Hover for detail; click for the full result.</div>
+      </section>
+
+      <section class="card pad section" id="flipSection" style="display:none">
+        <h2>Seats that change hands (<span id="flipCount">0</span>)</h2>
+        <div class="flips" id="flipList"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- DATABASE TABLE -->
+  <section class="card pad section" id="dbSection">
+    <h2>Full results database — all 650 seats</h2>
+    <div class="tablebar">
+      <input type="search" id="tblSearch" placeholder="Search constituency or MP…">
+      <select id="tblRegion"></select>
+      <select id="tblWinner"></select>
+      <span class="hint" id="tblCount"></span>
+    </div>
+    <div class="tbl-scroll">
+      <table id="dataTable"><thead></thead><tbody></tbody></table>
+    </div>
+    <div class="dl">
+      <a href="database.csv" download>⬇ database.csv</a>
+      <a href="database.json" download>⬇ database.json</a>
+    </div>
+  </section>
+
+  <div class="foot" id="foot"></div>
+</div>
+
+<div id="tip"></div>
+<div class="detail" id="detail"><div class="box"><button class="x" id="detailX">×</button><div id="detailBody"></div></div></div>
+
+<script src="data.js"></script>
+<script>
+"use strict";
+(function(){
+  const E = window.ELECTION;
+  if(!E){ document.getElementById('subline').textContent = 'Could not load data.js'; return; }
+  const P = E.parties, SEATS = E.seats, MAJORITY = 326;
+  const $ = s => document.querySelector(s);
+  const fmt = n => Math.round(n).toLocaleString('en-GB');
+  const pname = id => (P[id]?P[id].name:id);
+  const pcol = id => (P[id]?P[id].colour:'#888');
+
+  // ---- which parties are "present" (won votes somewhere), ordered by national votes ----
+  const natVotes = {};
+  for(const s of SEATS) for(const [id,v] of s.cand) natVotes[id]=(natVotes[id]||0)+v;
+  const partyOrder = Object.keys(natVotes).sort((a,b)=>natVotes[b]-natVotes[a]);
+  // GB-wide parties offered as custom transfer targets (stand broadly)
+  const XFER_TARGETS = ['Lab','Con','LD','Reform','Green','SNP','PC'].filter(id=>natVotes[id]);
+
+  // ---- state ----
+  const state = { remove:'', mode:'prop', xfer:{} };
+
+  // ================= redistribution engine =================
+  // For one seat, return {cand:[[id,votes]...], winner} after removing party `rm`.
+  function modelSeat(seat, rm, mode, xfer){
+    if(!rm) return { cand: seat.cand, winner: seat.winner };
+    let pot = 0; const keep = [];
+    for(const [id,v] of seat.cand){ if(id===rm) pot+=v; else keep.push([id,v]); }
+    if(pot===0 || keep.length===0){ // party didn't stand here (or nobody left) -> unchanged / removed
+      return winnerOf(keep.length?keep:seat.cand.filter(c=>c[0]!==rm));
+    }
+    const out = keep.map(c=>[c[0],c[1]]);
+    if(mode==='even'){
+      const each = pot/out.length;
+      for(const c of out) c[1]+=each;
+    } else if(mode==='prop'){
+      const base = out.reduce((a,c)=>a+c[1],0);
+      if(base>0) for(const c of out) c[1]+= pot*(c[1]/base);
+      // if base 0 (all remaining had 0 votes) pot is lost
+    } else { // custom: national transfer fractions by party id
+      // Never invent votes: if the sliders sum past 100%, scale them down so at
+      // most the whole pot is redistributed (proportionally to the weights).
+      let S=0; for(const k in xfer) S+= (xfer[k]||0)/100;
+      const scale = S>1 ? 1/S : 1;
+      const byParty = {};
+      out.forEach((c,i)=>{ (byParty[c[0]]=byParty[c[0]]||[]).push(i); });
+      for(const tgt in xfer){
+        const frac = (xfer[tgt]/100)*scale; if(frac<=0) continue;
+        const idxs = byParty[tgt]; if(!idxs) continue; // party not standing -> stays home
+        const sub = idxs.reduce((a,i)=>a+out[i][1],0);
+        const add = pot*frac;
+        if(sub>0){ for(const i of idxs) out[i][1]+= add*(out[i][1]/sub); }
+        else { for(const i of idxs) out[i][1]+= add/idxs.length; }
+      }
+    }
+    return winnerOf(out);
+  }
+  function winnerOf(cand){
+    let w=null,m=-1; for(const [id,v] of cand) if(v>m){m=v; w=id;}
+    return { cand, winner:w };
+  }
+
+  // Run model across all seats -> {seatWinner:{code:id}, seatsBy:{id:n}, votesBy:{id:n}, flips:[...]}
+  function runModel(){
+    const rm = state.remove, mode=state.mode, xfer=state.xfer;
+    const seatsBy={}, votesBy={}, seatWinner={}, flips=[];
+    for(const s of SEATS){
+      const r = modelSeat(s, rm, mode, xfer);
+      seatWinner[s.code]=r.winner;
+      seatsBy[r.winner]=(seatsBy[r.winner]||0)+1;
+      for(const [id,v] of r.cand) votesBy[id]=(votesBy[id]||0)+v;
+      if(rm && r.winner!==s.winner) flips.push({seat:s, from:s.winner, to:r.winner});
+    }
+    return {seatsBy, votesBy, seatWinner, flips};
+  }
+  // baseline (no removal)
+  const BASE = (function(){ const seatsBy={},votesBy={},seatWinner={};
+    for(const s of SEATS){ seatWinner[s.code]=s.winner; seatsBy[s.winner]=(seatsBy[s.winner]||0)+1;
+      for(const [id,v] of s.cand) votesBy[id]=(votesBy[id]||0)+v; }
+    return {seatsBy,votesBy,seatWinner};
+  })();
+
+  // ================= UI: controls =================
+  const removeSel = $('#removeSel');
+  removeSel.innerHTML = '<option value="">— none (show actual result) —</option>' +
+    partyOrder.filter(id=>id!=='Speaker').map(id=>`<option value="${id}">${pname(id)} — ${fmt(natVotes[id])} votes, ${BASE.seatsBy[id]||0} seats</option>`).join('');
+  removeSel.onchange = ()=>{ state.remove=removeSel.value; buildXfer(); update(); };
+
+  $('#modeSeg').addEventListener('click', e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    state.mode=b.dataset.mode;
+    [...e.currentTarget.children].forEach(x=>x.classList.toggle('on',x===b));
+    $('#customPanel').style.display = state.mode==='custom'?'':'none';
+    const hints={prop:'Proportional: split across the other parties <b>in each seat</b> in line with the votes they already got there.',
+      even:'Even: split equally between every other party that stood in the seat.',
+      custom:'Custom: you decide what share of the removed party’s voters switch to each party (nationwide).'};
+    $('#modeHint').innerHTML=hints[state.mode];
+    update();
+  });
+
+  function buildXfer(){
+    const box=$('#xfer'); const targets=XFER_TARGETS.filter(id=>id!==state.remove);
+    // default: proportional to national votes among targets
+    const tot=targets.reduce((a,id)=>a+natVotes[id],0)||1;
+    state.xfer={}; targets.forEach(id=> state.xfer[id]=Math.round(100*natVotes[id]/tot));
+    // fix rounding to <=100
+    let s=targets.reduce((a,id)=>a+state.xfer[id],0); if(s>100&&targets[0]) state.xfer[targets[0]]-= (s-100);
+    box.innerHTML = targets.map(id=>`
+      <div class="xrow" data-id="${id}">
+        <span class="dot" style="background:${pcol(id)}"></span>
+        <span class="nm">${pname(id)}</span>
+        <input type="range" min="0" max="100" value="${state.xfer[id]}" aria-label="${pname(id)} share">
+        <span class="pct">${state.xfer[id]}%</span>
+      </div>`).join('');
+    box.querySelectorAll('.xrow').forEach(row=>{
+      const id=row.dataset.id, rng=row.querySelector('input'), pct=row.querySelector('.pct');
+      rng.oninput=()=>{ state.xfer[id]=+rng.value; pct.textContent=rng.value+'%'; xferSum(); if(state.mode==='custom') update(); };
+    });
+    xferSum();
+  }
+  function xferSum(){ const s=Object.values(state.xfer).reduce((a,b)=>a+b,0);
+    $('#xferSum').textContent = s>100 ? ('100 (weights scaled from '+s+'%)') : s;
+    $('#xferAbs').textContent = Math.max(0,100-s); }
+
+  $('#resetBtn').onclick=()=>{ state.remove=''; removeSel.value=''; state.mode='prop';
+    [...$('#modeSeg').children].forEach(x=>x.classList.toggle('on',x.dataset.mode==='prop'));
+    $('#customPanel').style.display='none'; $('#modeHint').innerHTML='Proportional: split across the other parties <b>in each seat</b> in line with the votes they already got there.';
+    buildXfer(); update(); };
+
+  // ================= rendering =================
+  function seatComp(el, seatsBy){
+    const entries = partyOrder.map(id=>[id,seatsBy[id]||0]).filter(e=>e[1]>0).sort((a,b)=>b[1]-a[1]);
+    el.innerHTML = entries.map(([id,n])=>`<div class="seg-fill" title="${pname(id)}: ${n}" style="width:${n/650*100}%;background:${pcol(id)}"></div>`).join('')
+      + `<div class="majline" style="left:${MAJORITY/650*100}%"></div>`;
+  }
+
+  function update(){
+    const M = runModel();
+    const isModel = !!state.remove;
+    $('#modelTag').style.display = isModel?'':'none';
+
+    // KPIs
+    const order = partyOrder.map(id=>[id,M.seatsBy[id]||0]).sort((a,b)=>b[1]-a[1]);
+    const [leadId,leadN]=order[0];
+    const baseLeadN = BASE.seatsBy[leadId]||0;
+    $('#kpiLead').textContent = leadId;
+    $('#kpiLead').style.color = pcol(leadId);
+    $('#kpiLeadD').textContent = pname(leadId);
+    $('#kpiLeadSeats').textContent = leadN;
+    setDelta($('#kpiLeadSeatsD'), leadN-baseLeadN, isModel);
+    const maj = leadN-MAJORITY;
+    $('#kpiMaj').textContent = (maj>=0?'+':'')+maj;
+    $('#kpiMaj').style.color = maj>=0?'#16a34a':'var(--ink)';
+    $('#kpiMajD').textContent = maj>=0? (pname(leadId)+' majority of '+(maj*2)) : (fmt(-maj)+' short of a majority');
+    $('#kpiFlips').textContent = M.flips.length;
+    $('#kpiFlipsD').innerHTML = isModel? 'vs actual 2024' : '<span class="down">removing none</span>';
+    $('#kpiFlipsD').className='d';
+
+    // composition bars
+    seatComp($('#barBase'), BASE.seatsBy);
+    seatComp($('#barModel'), M.seatsBy);
+
+    // party table
+    const tb = $('#partyTable tbody');
+    const rows = partyOrder.filter(id=> (BASE.seatsBy[id]||M.seatsBy[id]||natVotes[id])).map(id=>{
+      const b=BASE.seatsBy[id]||0, m=M.seatsBy[id]||0, d=m-b, v=M.votesBy[id]||0;
+      const dtxt = d===0?'—':(d>0?'+'+d:''+d);
+      const dcls = d>0?'delta pos':(d<0?'delta neg':'');
+      return {id,b,m,d,v, html:`<tr class="${id===state.remove?'removed':''}">
+        <td><span class="pill"><span class="dot" style="background:${pcol(id)}"></span>${pname(id)}</span></td>
+        <td class="num">${b}</td><td class="num">${m}</td>
+        <td class="num"><span class="${dcls}">${dtxt}</span></td>
+        <td class="num">${id===state.remove?'—':fmt(v)}</td></tr>`};
+    }).sort((a,b)=>b.m-a.m || b.b-a.b);
+    tb.innerHTML = rows.map(r=>r.html).join('');
+
+    // map + flips
+    paintMap(M.seatWinner);
+    renderFlips(M.flips);
+    lastModel = M;
+  }
+  function setDelta(el, d, show){
+    if(!show||d===0){ el.textContent=''; return; }
+    el.textContent=(d>0?'+':'')+d+' seats';
+    el.className='d '+(d>0?'up':'down');
+  }
+
+  // ================= hex map =================
+  let hexNodes={}, lastModel=null;
+  function buildMap(){
+    const layout = (E.hexLayout&&E.hexLayout.layout)||'odd-r';
+    const size=1, W=Math.sqrt(3)*size, Hv=1.5*size;
+    // pixel centres (pointy-top, row-offset). south = smaller r -> larger y.
+    let pts=[]; let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+    for(const s of SEATS){
+      if(s.q==null||s.r==null) continue;
+      const off = (Math.abs(s.r)%2===1)?0.5:0;
+      const cx=(s.q+off)*W, cy=(-s.r)*Hv;
+      pts.push([s,cx,cy]);
+      minX=Math.min(minX,cx);maxX=Math.max(maxX,cx);minY=Math.min(minY,cy);maxY=Math.max(maxY,cy);
+    }
+    const pad=size*1.2;
+    const vbW=(maxX-minX)+2*pad+W, vbH=(maxY-minY)+2*pad+2*size;
+    const map=$('#map');
+    map.setAttribute('viewBox', `${-pad} ${-pad} ${vbW} ${vbH}`);
+    map.style.maxHeight='640px';
+    let html='';
+    for(const [s,cx0,cy0] of pts){
+      const cx=cx0-minX, cy=cy0-minY;
+      let d='';
+      for(let i=0;i<6;i++){ const a=Math.PI/180*(60*i-90); d+=(i?' ':'')+ (cx+size*Math.cos(a)).toFixed(3)+','+(cy+size*Math.sin(a)).toFixed(3); }
+      html+=`<polygon points="${d}" data-code="${s.code}"></polygon>`;
+    }
+    map.innerHTML=html;
+    hexNodes={};
+    map.querySelectorAll('polygon').forEach(p=> hexNodes[p.dataset.code]=p);
+    // interactions
+    map.addEventListener('mousemove', onHexHover);
+    map.addEventListener('mouseleave', ()=>{ $('#tip').style.opacity=0; });
+    map.addEventListener('click', e=>{ const p=e.target.closest('polygon'); if(p) openDetail(p.dataset.code); });
+    // legend
+    const present={}; for(const s of SEATS) present[s.winner]=1;
+    const legEntries = partyOrder.filter(id=>present[id]);
+    $('#legend').innerHTML = legEntries.map(id=>`<span class="item"><span class="dot" style="background:${pcol(id)}"></span>${pname(id)}</span>`).join('');
+  }
+  function paintMap(seatWinner){
+    const flipOnly=$('#flipOnly').checked;
+    for(const s of SEATS){
+      const node=hexNodes[s.code]; if(!node) continue;
+      const w=seatWinner[s.code];
+      node.setAttribute('fill', pcol(w));
+      const flipped = state.remove && w!==s.winner;
+      node.classList.toggle('flip', flipped);
+      node.classList.toggle('dim', flipOnly && !flipped);
+    }
+  }
+  $('#flipOnly').onchange=()=>{ if(lastModel) paintMap(lastModel.seatWinner); };
+
+  function onHexHover(e){
+    const p=e.target.closest('polygon'); const tip=$('#tip');
+    if(!p){ tip.style.opacity=0; return; }
+    const s=SEATS.find(x=>x.code===p.dataset.code);
+    const w=lastModel?lastModel.seatWinner[s.code]:s.winner;
+    const flipped = state.remove && w!==s.winner;
+    tip.innerHTML = `<div class="t-nm">${s.name}</div>`+
+      `<div class="t-row"><span class="p"><span class="dot" style="background:${pcol(s.winner)}"></span>Actual</span><b>${pname(s.winner)}</b></div>`+
+      (state.remove?`<div class="t-row"><span class="p"><span class="dot" style="background:${pcol(w)}"></span>Modelled</span><b>${pname(w)}</b></div>`:'')+
+      (flipped?`<div class="flipnote" style="color:${pcol(w)}">${pname(s.winner)} → ${pname(w)}</div>`:'');
+    tip.style.opacity=1;
+    const pad=14; let x=e.clientX+pad, y=e.clientY+pad;
+    const r=tip.getBoundingClientRect();
+    if(x+r.width>innerWidth) x=e.clientX-r.width-pad;
+    if(y+r.height>innerHeight) y=e.clientY-r.height-pad;
+    tip.style.left=x+'px'; tip.style.top=y+'px';
+  }
+
+  // ================= detail modal =================
+  function openDetail(code){
+    const s=SEATS.find(x=>x.code===code); if(!s) return;
+    const r=modelSeat(s, state.remove, state.mode, state.xfer);
+    // aggregate candidate votes by party for display (both baseline and modelled)
+    const agg = arr=>{ const m={}; for(const [id,v] of arr) m[id]=(m[id]||0)+v;
+      return Object.entries(m).sort((a,b)=>b[1]-a[1]); };
+    const base=agg(s.cand), model=agg(r.cand);
+    const maxV=Math.max(...base.map(x=>x[1]), ...model.map(x=>x[1]));
+    const line = (id,v)=>`<div class="cand"><div><span class="pill"><span class="dot" style="background:${pcol(id)}"></span>${pname(id)}</span></div><div class="num">${fmt(v)}</div><div class="num" style="color:var(--muted)">${(100*v/s.total).toFixed(1)}%</div><div class="bar"><i style="width:${100*v/maxV}%;background:${pcol(id)}"></i></div></div>`;
+    let body=`<h3>${s.name}</h3><div class="sub" style="margin:4px 0 14px">${s.country} · ${s.region} · MP: <b>${s.mp}</b> · electorate ${fmt(s.electorate)} · turnout ${(100*s.total/s.electorate).toFixed(1)}%</div>`;
+    body+=`<h2 style="margin:6px 0 4px">Actual 2024 result</h2>`+base.map(([id,v])=>line(id,v)).join('');
+    if(state.remove){
+      body+=`<h2 style="margin:16px 0 4px">Modelled — ${pname(state.remove)} removed <span class="modelled-badge">modelled</span></h2>`
+        + model.map(([id,v])=>line(id,v)).join('')
+        + (r.winner!==s.winner?`<div style="margin-top:12px;font-weight:600">Result: <span style="color:${pcol(s.winner)}">${pname(s.winner)}</span> → <span style="color:${pcol(r.winner)}">${pname(r.winner)}</span></div>`:`<div style="margin-top:12px;color:var(--muted)">Seat stays ${pname(s.winner)}.</div>`);
+    }
+    $('#detailBody').innerHTML=body;
+    $('#detail').classList.add('open');
+  }
+  $('#detailX').onclick=()=> $('#detail').classList.remove('open');
+  $('#detail').onclick=e=>{ if(e.target===$('#detail')) $('#detail').classList.remove('open'); };
+  addEventListener('keydown', e=>{ if(e.key==='Escape') $('#detail').classList.remove('open'); });
+
+  // ================= flips list =================
+  function renderFlips(flips){
+    const sec=$('#flipSection');
+    if(!flips.length){ sec.style.display='none'; return; }
+    sec.style.display='';
+    $('#flipCount').textContent=flips.length;
+    const sorted=flips.slice().sort((a,b)=>a.seat.name.localeCompare(b.seat.name));
+    $('#flipList').innerHTML = sorted.map(f=>`<div class="flipcard" data-code="${f.seat.code}">
+      <div class="nm">${f.seat.name}</div>
+      <div class="fromto"><span class="pill"><span class="dot" style="background:${pcol(f.from)}"></span>${pname(f.from)}</span><span class="arrow">→</span><span class="pill"><span class="dot" style="background:${pcol(f.to)}"></span>${pname(f.to)}</span></div>
+    </div>`).join('');
+    $('#flipList').querySelectorAll('.flipcard').forEach(c=> c.onclick=()=>openDetail(c.dataset.code));
+  }
+
+  // ================= database table =================
+  const COLS = [
+    {k:'name', t:'Constituency', num:false},
+    {k:'region', t:'Region', num:false},
+    {k:'mp', t:'MP', num:false},
+    {k:'winner', t:'Winner', num:false, party:true},
+    {k:'total', t:'Total votes', num:true},
+    ...partyOrder.filter(id=>id!=='Speaker'||true).map(id=>({k:'p_'+id, t:id, num:true, pid:id})),
+    {k:'electorate', t:'Electorate', num:true},
+  ];
+  const seatVotes = s=>{ const m={}; for(const [id,v] of s.cand) m[id]=(m[id]||0)+v; return m; };
+  const rowsData = SEATS.map(s=>{ const v=seatVotes(s); const o={_s:s, name:s.name, region:s.region, mp:s.mp, winner:s.winner, total:s.total, electorate:s.electorate};
+    for(const id of partyOrder) o['p_'+id]=v[id]||0; return o; });
+  let sortK='name', sortAsc=true;
+  function buildTable(){
+    const head=$('#dataTable thead'), body=$('#dataTable tbody');
+    head.innerHTML='<tr>'+COLS.map(c=>`<th data-k="${c.k}" class="${c.num?'':''}">${c.t}</th>`).join('')+'</tr>';
+    head.querySelectorAll('th').forEach(th=> th.onclick=()=>{ const k=th.dataset.k; if(sortK===k) sortAsc=!sortAsc; else {sortK=k; sortAsc=true;} drawTable(); });
+    // region + winner filters
+    const regions=[...new Set(SEATS.map(s=>s.region))].sort();
+    $('#tblRegion').innerHTML='<option value="">All regions</option>'+regions.map(r=>`<option>${r}</option>`).join('');
+    const winners=[...new Set(SEATS.map(s=>s.winner))].sort((a,b)=>(BASE.seatsBy[b]||0)-(BASE.seatsBy[a]||0));
+    $('#tblWinner').innerHTML='<option value="">All winners</option>'+winners.map(id=>`<option value="${id}">${pname(id)}</option>`).join('');
+    ['#tblSearch','#tblRegion','#tblWinner'].forEach(sel=> $(sel).oninput=$(sel).onchange=drawTable);
+    drawTable();
+  }
+  function drawTable(){
+    const q=($('#tblSearch').value||'').toLowerCase().trim();
+    const reg=$('#tblRegion').value, win=$('#tblWinner').value;
+    let rows=rowsData.filter(r=> (!q|| r.name.toLowerCase().includes(q)|| (r.mp||'').toLowerCase().includes(q))
+      && (!reg|| r.region===reg) && (!win|| r.winner===win));
+    rows.sort((a,b)=>{ let x=a[sortK],y=b[sortK]; if(typeof x==='string'){x=x.toLowerCase();y=(y||'').toLowerCase(); return x<y?-1:x>y?1:0;} return x-y; });
+    if(!sortAsc) rows.reverse();
+    const body=$('#dataTable tbody');
+    body.innerHTML=rows.map(r=>'<tr>'+COLS.map(c=>{
+      let val=r[c.k];
+      if(c.party) return `<td><span class="pill"><span class="dot" style="background:${pcol(val)}"></span>${pname(val)}</span></td>`;
+      if(c.num) return `<td class="num">${fmt(val)}</td>`;
+      return `<td>${val==null?'':val}</td>`;
+    }).join('')+'</tr>').join('');
+    document.querySelectorAll('#dataTable thead th').forEach(th=>{ th.classList.remove('sorted','asc'); if(th.dataset.k===sortK) th.classList.add(sortAsc?'asc':'sorted'); });
+    $('#tblCount').textContent=`${rows.length} of 650 seats`;
+  }
+
+  // ================= boot =================
+  $('#subline').innerHTML = `<b>${E.meta.election}</b> · ${fmt(E.meta.seats)} seats · ${fmt(E.meta.totalVotes)} votes cast. `+
+    `Pick a party to remove and choose how their votes are shared out — the House recomposes live.`;
+  $('#foot').innerHTML = `Data: ${E.meta.source} `+
+    `The model is a simple first-past-the-post recount: it moves only the removed party’s votes and assumes everyone else votes exactly as they did in 2024. `+
+    `It doesn’t predict real behaviour (turnout, tactical switching and campaigns all move together in practice) — it’s a what-if calculator on the actual ballots. `+
+    `Custom transfers are applied nationwide; a share sent to a party that didn’t stand in a seat is treated as staying home.`;
+  buildXfer();
+  buildMap();
+  buildTable();
+  update();
+})();
+</script>
+</body>
+</html>
